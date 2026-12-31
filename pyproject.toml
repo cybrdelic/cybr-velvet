@@ -1,0 +1,33 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "cybr-velvet"
+version = "0.1.0"
+requires-python = ">=3.11"
+description = "Invisible Presence obsidian velvet micro-pile memory film powered by cybr-grass"
+readme = "README.md"
+license = { text = "MIT" }
+dependencies = [
+    "cybr-grass @ git+https://github.com/cybrdelic/cybr-grass.git",
+    "numpy>=1.26",
+    "opencv-python>=4.8",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0"]
+
+[project.scripts]
+cybr-velvet = "cybr_velvet.cli:main"
+
+[tool.setuptools]
+package-dir = { "" = "src" }
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["cybr_velvet*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+addopts = "-ra"

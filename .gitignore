@@ -1,0 +1,15 @@
+out/
+__pycache__/
+*.py[cod]
+.pytest_cache/
+*.egg-info/
+dist/
+build/
+*.mp4
+*.rgba
+*.nodes
+*.bin
+*.wav
+*.hdr
+*.npz
+*.ply
