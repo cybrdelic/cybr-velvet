@@ -1,8 +1,9 @@
 """Invisible Presence obsidian velvet micro-pile memory film.
 
 Powered by ``cybr-grass``:
-  - 44,000 tapered velvet micro-pile fibers densely packed in a moonlit gallery
-  - 72 Hz viscoelastic lodging memory with 9 anatomical barefoot SDF prints + drag arc
+  - Hybrid seamless wall-to-wall SDF-sculpted velvet gallery floor + 44,000 fine
+    1.4-1.8 mm 3D foreground micro-pile fibers concentrated in the macro zone
+  - 72 Hz viscoelastic lodging memory with 9 anatomical barefoot SDF prints + S-curved drag ribbon
   - Standalone binary ``.ply`` preview export (``--export-ply``)
   - Optional CybrVybe RT + DLSS 4.5 Ray Reconstruction rendering (``--adapter``)
 """
@@ -35,7 +36,7 @@ from cybr_grass import (
 )
 from cybr_grass.export import CYBRVYBE_META_BASE, _CHUNK_HEADER, _CYBRVYBE_TOTAL_SLOTS, _write_chunk
 
-STAGE_VERSION = 4
+STAGE_VERSION = 6
 SCALE = 0.008
 ORIGIN_X = 48.0
 ORIGIN = np.array([ORIGIN_X, 0.0, 0.0], dtype=np.float32)
@@ -45,25 +46,27 @@ DURATION_S = 12.0
 TOTAL_FRAMES = int(round(FPS * DURATION_S))  # 288
 PREROLL_FRAMES = 6
 
-# Moonlit corridor carpet bounds (world meters).
-CARPET_HALF_X_M = 0.95
-CARPET_Z0_M = -1.85
-CARPET_Z1_M = 1.55
+# Foreground 3D micro-pile macro zone (layered seamlessly over wall-to-wall velvet floor).
+CARPET_HALF_X_M = 0.94
+CARPET_Z0_M = -2.90
+CARPET_Z1_M = 1.42
 N_FIBERS = 44000  # 44,000 * 12 = 528,000 <= CYBRVYBE_META_BASE (530,000)
 
 RECOVERY_TAU_S = 14.0
+MOON_DIR = (0.8810, 0.4590, -0.1120)
 
-# 9 anatomical barefoot strides (x_m, z_m, yaw_rad, is_right, t_land_s).
+# 9 anatomical barefoot strides (x_m, z_m, yaw_rad, is_right, t_land_s) — mirrored bit-for-bit in grass_microdetail.glsl.
+# Shifted -0.50 m north so foreground prints sit cleanly north of legacy Spot 2 shroud (z = 1.15..2.55).
 FOOTSTEPS: tuple[tuple[float, float, float, bool, float], ...] = (
-    (-0.18,  1.28,  0.08, False, 0.65),
-    ( 0.08,  0.90, -0.05, True,  1.45),
-    (-0.20,  0.52,  0.09, False, 2.25),
-    ( 0.04,  0.14, -0.06, True,  3.05),
-    (-0.22, -0.24,  0.10, False, 3.85),
-    ( 0.02, -0.62, -0.07, True,  4.65),
-    (-0.24, -1.00,  0.08, False, 5.45),
-    (-0.02, -1.36, -0.05, True,  6.25),
-    (-0.26, -1.68,  0.06, False, 7.05),
+    ( 0.12,  0.78, -0.06, True,  0.55),
+    (-0.18,  0.34,  0.08, False, 1.30),
+    ( 0.02, -0.16, -0.04, True,  2.05),
+    (-0.10, -0.68,  0.07, False, 2.80),
+    ( 0.08, -1.18, -0.04, True,  3.55),
+    (-0.02, -1.66,  0.05, False, 4.30),
+    ( 0.16, -2.12, -0.03, True,  5.05),
+    ( 0.08, -2.56,  0.04, False, 5.80),
+    ( 0.26, -2.98, -0.02, True,  6.55),
 )
 
 LOOKDEV_SHOTS = ("stillness_first_step", "drag_macro", "corridor_hero", "exhale_fade")
@@ -143,11 +146,15 @@ def _make_box_mm(x0: float, x1: float, y0: float, y1: float, z0: float, z1: floa
     }
 
 
+def _make_box_m(x0: float, x1: float, y0: float, y1: float, z0: float, z1: float) -> dict[str, np.ndarray]:
+    return _make_box_mm(x0 / SCALE, x1 / SCALE, y0 / SCALE, y1 / SCALE, z0 / SCALE, z1 / SCALE)
+
+
 def _build_gallery_floor_and_walls() -> tuple[dict[str, np.ndarray], dict[str, np.ndarray]]:
-    """Matte obsidian velvet backing floor (mat 2) + concrete gallery w/ right clerestory slot (mat 6)."""
-    nx, nz = 20, 20
-    xs = np.linspace(-6.5 / SCALE, 6.5 / SCALE, nx + 1, dtype=np.float32)
-    zs = np.linspace(-7.0 / SCALE, 7.0 / SCALE, nz + 1, dtype=np.float32)
+    """Seamless wall-to-wall obsidian velvet floor (mat 2) + concrete gallery w/ doorways & moonlight window (mat 6)."""
+    nx, nz = 24, 24
+    xs = np.linspace(-6.0 / SCALE, 6.0 / SCALE, nx + 1, dtype=np.float32)
+    zs = np.linspace(-6.5 / SCALE, 5.5 / SCALE, nz + 1, dtype=np.float32)
     gx, gz = np.meshgrid(xs, zs, indexing="xy")
     pos = np.stack([gx, np.zeros_like(gx), gz], axis=-1).reshape(-1, 3)
     tris = []
@@ -164,32 +171,63 @@ def _build_gallery_floor_and_walls() -> tuple[dict[str, np.ndarray], dict[str, n
         "indices": np.asarray(tris, dtype=np.uint32),
     }
 
-    s = 1.0 / SCALE
-    # Back wall, left wall, ceiling, and right wall leaving high clerestory slot (y = 2.65..3.60, z = -2.8..2.6)
-    # projected directly onto floor x in [-0.52, +0.73] over footprints & curved drag arc.
     walls = [
-        _make_box_mm(-4.8 * s, 4.8 * s, 0.0, 4.2 * s, -5.2 * s, -4.8 * s),     # back
-        _make_box_mm(-5.0 * s, -4.6 * s, 0.0, 4.2 * s, -5.2 * s, 6.0 * s),    # left
-        _make_box_mm(-5.0 * s, 4.8 * s, 3.9 * s, 4.3 * s, -5.2 * s, 6.0 * s), # ceiling
-        _make_box_mm(4.2 * s, 4.6 * s, 0.0, 2.65 * s, -5.2 * s, 6.0 * s),     # right lower sill
-        _make_box_mm(4.2 * s, 4.6 * s, 3.60 * s, 4.2 * s, -5.2 * s, 6.0 * s), # right upper lintel
-        _make_box_mm(4.2 * s, 4.6 * s, 2.65 * s, 3.60 * s, -5.2 * s, -2.8 * s),
-        _make_box_mm(4.2 * s, 4.6 * s, 2.65 * s, 3.60 * s, 2.6 * s, 6.0 * s),
+        # Left concrete gallery wall.
+        _make_box_m(-5.80, -0.70, 0.0, 4.20, -4.35, -4.05),
+        # Pitch-dark recessed left-center doorway alcove.
+        _make_box_m(-0.85, 0.35, 0.0, 4.20, -6.40, -6.10),
+        _make_box_m(-0.95, -0.70, 0.0, 4.20, -6.40, -4.05),
+        _make_box_m(0.25, 0.50, 0.0, 4.20, -6.40, -4.05),
+        # Center concrete doorway pier.
+        _make_box_m(0.25, 0.88, 0.0, 4.20, -4.35, -4.05),
+        # Right-center recessed concrete gallery bay.
+        _make_box_m(0.88, 2.35, 0.0, 4.20, -4.85, -4.55),
+        # Right dark return concrete pier.
+        _make_box_m(2.25, 2.60, 0.0, 4.20, -4.55, -3.80),
+        # Left enclosure wall.
+        _make_box_m(-5.80, -5.50, 0.0, 4.20, -6.50, 5.50),
+        # Ceiling slab flush with right wall outer face (x <= 2.38, NO exterior overhang blocking clerestory!).
+        # Split to leave a wide back-wall skylight cove slot (x in [-5.40, 1.85], z in [-4.05, -2.65]).
+        _make_box_m(-5.80, 2.38, 4.00, 4.35, -6.50, -4.05),
+        _make_box_m(-5.80, 2.38, 4.00, 4.35, -2.65, 5.50),
+        _make_box_m(-5.80, -5.40, 4.00, 4.35, -4.05, -2.65),
+        _make_box_m(1.85, 2.38, 4.00, 4.35, -4.05, -2.65),
+        # Exterior sun-blocking louver wall shielding skylight cove from direct MOON_DIR rays.
+        _make_box_m(1.95, 2.20, 4.00, 10.50, -4.30, -2.45),
+        # Right gallery wall (x = 2.25..2.38) with low clerestory moonlight window cutout (y = 0.72..1.56, z = -3.35..1.10).
+        _make_box_m(2.25, 2.38, 0.0, 0.72, -6.50, 5.50),       # lower sill
+        _make_box_m(2.25, 2.38, 1.56, 4.20, -6.50, 5.50),      # upper lintel
+        _make_box_m(2.25, 2.38, 0.72, 1.56, -6.50, -3.35),     # north jamb
+        _make_box_m(2.25, 2.38, 0.72, 1.56, 1.10, 5.50),       # south jamb
+        # Slender vertical window mullion casting iconic shadow bar at far end of moonlight beam.
+        _make_box_m(2.20, 2.38, 0.72, 1.56, -2.72, -2.54),
+        # Exterior shroud blocking legacy compiled film-grass.exe Spot 2 (+2.60,2.55,+1.85); Spot 1 shines through window.
+        _make_box_m(2.38, 3.35, 1.85, 3.25, 1.15, 2.55),
     ]
     return floor, _merge_meshes(walls)
 
 
 def generate_moonlight_hdri(path: Path, width: int = 2048, height: int = 1024) -> Path:
-    """Eerie dark nocturnal studio dome with crisp cold silver-blue clerestory rim lobe."""
+    """Azimuthally symmetric cool museum night dome so envRotDeg carries per-frame sim_t with zero sky drift."""
     path.parent.mkdir(parents=True, exist_ok=True)
-    az = np.radians((np.arange(width, dtype=np.float32) + 0.5) * 360.0 / width - 180.0)[None, :]
     el = 90.0 - (np.arange(height, dtype=np.float32)[:, None] + 0.5) * 180.0 / height
-    out = np.full((height, width, 3), np.array([0.008, 0.011, 0.018], dtype=np.float32), dtype=np.float32)
-    el_rad = np.radians(el)
-    cos_a = np.sin(el_rad) * math.sin(math.radians(17.0)) + np.cos(el_rad) * math.cos(math.radians(17.0)) * np.cos(az - math.radians(104.0))
-    moon = np.exp(-np.maximum(0.0, 1.0 - cos_a) * 65.0)[..., None] * np.array([8.5, 11.2, 16.0], dtype=np.float32)
-    out = out + moon
-    if not cv2.imwrite(str(path), out[:, :, ::-1].astype(np.float32)):
+    sin_e = np.sin(np.radians(el))
+    up = np.clip(sin_e, 0.0, 1.0)
+    down = np.clip(-sin_e, 0.0, 1.0)
+
+    horizon = np.array([0.160, 0.200, 0.265], dtype=np.float32)
+    mid_sky = np.array([0.400, 0.490, 0.630], dtype=np.float32)
+    zenith = np.array([0.850, 1.040, 1.320], dtype=np.float32)
+    lower = np.array([0.026, 0.032, 0.044], dtype=np.float32)
+
+    t_lo = np.clip(up / 0.45, 0.0, 1.0)
+    t_hi = np.clip((up - 0.45) / 0.55, 0.0, 1.0)
+    sky_up = horizon[None, None, :] * (1.0 - t_lo[..., None]) + mid_sky[None, None, :] * t_lo[..., None]
+    sky_up = sky_up * (1.0 - (t_hi ** 1.4)[..., None]) + zenith[None, None, :] * (t_hi ** 1.4)[..., None]
+    t_dn = np.clip(down / 0.25, 0.0, 1.0)
+    prof = np.where(sin_e[..., None] >= 0.0, sky_up, horizon[None, None, :] * (1.0 - t_dn[..., None]) + lower[None, None, :] * t_dn[..., None])
+    out = np.broadcast_to(prof, (height, width, 3)).astype(np.float32).copy()
+    if not cv2.imwrite(str(path), out[:, :, ::-1]):
         raise RuntimeError(f"Failed to write HDRI: {path}")
     return path
 
@@ -206,7 +244,6 @@ def _build_velvet_fibers(seed: int = 9303) -> dict[str, np.ndarray]:
     gx, gz = np.meshgrid(xs, zs, indexing="xy")
     xf = gx.reshape(-1)
     zf = gz.reshape(-1)
-    # Top up remaining fibers with jittered samples inside the moonlit strip.
     if len(xf) < N_FIBERS:
         rem = N_FIBERS - len(xf)
         xf = np.concatenate([xf, rng.uniform(-CARPET_HALF_X_M, CARPET_HALF_X_M, rem)])
@@ -215,15 +252,19 @@ def _build_velvet_fibers(seed: int = 9303) -> dict[str, np.ndarray]:
     zf = zf[:N_FIBERS] + rng.uniform(-0.42 * l_m / nz, 0.42 * l_m / nz, N_FIBERS)
 
     roots = np.stack([xf / SCALE, np.zeros(N_FIBERS, dtype=np.float64), zf / SCALE], axis=1)
-    heights_m = rng.uniform(0.018, 0.025, N_FIBERS)
+    tx = np.clip((CARPET_HALF_X_M - np.abs(xf)) / 0.36, 0.0, 1.0)
+    tz = np.clip(np.minimum(zf - CARPET_Z0_M, CARPET_Z1_M - zf) / 0.45, 0.0, 1.0)
+    tx = tx * tx * (3.0 - 2.0 * tx)
+    tz = tz * tz * (3.0 - 2.0 * tz)
+    edge_taper = tx * tz
+    heights_m = np.maximum(0.00025, rng.uniform(0.0007, 0.0014, N_FIBERS) * edge_taper)  # 0.25..1.4 mm velvety nap
     seg_lens = np.broadcast_to(((heights_m / SCALE) / 11.0)[:, None], (N_FIBERS, 11)).copy()
-    w_mm = rng.uniform(0.50, 0.66, N_FIBERS)
+    w_mm = rng.uniform(0.055, 0.080, N_FIBERS)           # 0.88..1.28 mm full diameter
     seeds = rng.random(N_FIBERS)
 
-    # Slight organic upright nap jitter.
     up_dir = np.broadcast_to(np.array([0.0, 1.0, 0.0], dtype=np.float64), (N_FIBERS, 3)).copy()
-    tilt_x = rng.normal(0.0, 0.06, N_FIBERS)
-    tilt_z = rng.normal(0.0, 0.06, N_FIBERS)
+    tilt_x = rng.normal(0.0, 0.36, N_FIBERS)
+    tilt_z = rng.normal(0.0, 0.36, N_FIBERS)
     base_dir = unit(up_dir + np.stack([tilt_x, np.zeros(N_FIBERS), tilt_z], axis=1))
 
     rest_paths = np.empty((N_FIBERS, 12, 3), dtype=np.float64)
@@ -255,44 +296,48 @@ def _build_velvet_fibers(seed: int = 9303) -> dict[str, np.ndarray]:
     }
 
 
+def _smax(a: np.ndarray, b: np.ndarray, k: float) -> np.ndarray:
+    h = np.clip(0.5 + 0.5 * (b - a) / k, 0.0, 1.0)
+    return a * (1.0 - h) + b * h + k * h * (1.0 - h)
+
+
 def _footprint_mask(xm: np.ndarray, zm: np.ndarray, fx: float, fz: float, yaw: float, is_right: bool) -> np.ndarray:
-    """Anatomical barefoot SDF depression mask in [0..1] (heel, arch, ball, 5 toes)."""
+    """Anatomical barefoot SDF depression mask in [0..1] — mirrored bit-for-bit in grass_microdetail.glsl."""
     cy, sy = math.cos(yaw), math.sin(yaw)
     dx = xm - fx
     dz = zm - fz
-    # Local foot axes: lz points forward (-Z direction is forward travel), lx points right.
     lx = dx * cy - dz * sy
     lz = -(dx * sy + dz * cy)
     sgn = 1.0 if is_right else -1.0
-    sx = lx * sgn  # positive = outer edge, negative = inner big-toe edge
+    sx = lx * sgn
 
-    # Heel pad
-    heel = np.exp(-(((sx) / 0.044) ** 2 + ((lz + 0.105) / 0.052) ** 2) * 1.25)
-    # Narrowed outer lateral arch bridge
-    arch = 0.78 * np.exp(-(((sx - 0.020) / 0.032) ** 2 + ((lz + 0.015) / 0.058) ** 2) * 1.35)
-    # Wide forefoot / ball
-    ball = np.exp(-(((sx + 0.004) / 0.062) ** 2 + ((lz - 0.062) / 0.052) ** 2) * 1.25)
-    m = np.maximum(np.maximum(heel, arch), ball)
-    # 5 anatomical toes (big toe inner negative sx -> pinky outer positive sx)
+    heel = np.exp(-(((sx - 0.003) / 0.039) ** 2 + ((lz + 0.102) / 0.052) ** 2) * 1.30)
+    arch = 0.96 * np.exp(-(((sx - 0.012) / 0.036) ** 2 + ((lz + 0.018) / 0.074) ** 2) * 1.30)
+    ball = np.exp(-(((sx + 0.002) / 0.057) ** 2 + ((lz - 0.058) / 0.052) ** 2) * 1.30)
+    sole = _smax(_smax(heel, arch, 0.24), ball, 0.24)
+    scoop = 0.26 * np.exp(-(((sx + 0.040) / 0.028) ** 2 + ((lz + 0.014) / 0.038) ** 2) * 1.65)
+    m = np.maximum(0.0, sole - scoop)
     toes = (
-        (-0.040, 0.142, 0.022, 0.024),
-        (-0.013, 0.143, 0.016, 0.019),
-        ( 0.010, 0.135, 0.015, 0.018),
-        ( 0.031, 0.123, 0.014, 0.016),
-        ( 0.049, 0.106, 0.012, 0.014),
+        (-0.036, 0.132, 0.020, 0.024),
+        (-0.010, 0.134, 0.013, 0.018),
+        ( 0.012, 0.125, 0.012, 0.016),
+        ( 0.031, 0.112, 0.011, 0.014),
+        ( 0.047, 0.095, 0.010, 0.012),
     )
     for tx, tz, rx, rz in toes:
-        toe = np.exp(-(((sx - tx) / rx) ** 2 + ((lz - tz) / rz) ** 2) * 1.55)
+        toe = np.exp(-(((sx - tx) / rx) ** 2 + ((lz - tz) / rz) ** 2) * 1.65)
         m = np.maximum(m, toe)
-    return np.clip((m - 0.24) / 0.56, 0.0, 1.0)
+    return np.clip((m - 0.16) / 0.56, 0.0, 1.0)
 
 
 def _drag_arc_pos(u: float) -> tuple[float, float, float, float]:
-    """Smooth curved presence drag trail returning (x, z, tx, tz)."""
-    z = 1.45 - 3.15 * u
-    x = 0.38 - 0.30 * u + 0.12 * math.sin(u * math.pi * 1.35)
-    dz = -3.15
-    dx = -0.30 + 0.12 * math.pi * 1.35 * math.cos(u * math.pi * 1.35)
+    """Sweeping S-curved drag ribbon mirrored bit-for-bit in grass_microdetail.glsl."""
+    uc = max(0.0001, min(1.0, u))
+    z = 1.15 - 4.40 * uc
+    p_u = uc ** 0.88
+    x = 0.54 - 0.36 * math.sin(math.pi * p_u) + 0.08 * uc
+    dx = -0.36 * math.pi * 0.88 * (uc ** -0.12) * math.cos(math.pi * p_u) + 0.08
+    dz = -4.40
     inv = 1.0 / max(1e-6, math.hypot(dx, dz))
     return x, z, dx * inv, dz * inv
 
@@ -305,14 +350,12 @@ def _eval_velvet_frame(
     s_profile: np.ndarray,
 ) -> tuple[np.ndarray, float, float]:
     c_cl = np.clip(crush, 0.0, 1.0)
-    # Brushed velvet lies nearly flat (~85 deg) along lay direction creating deep shadowed footprint impressions.
     bend = (c_cl[:, None] * s_profile[None, :]) * 3.8
     lay_vec = np.stack([lay_x, np.zeros_like(lay_x), lay_z], axis=1)
     dirs = fib["base_dir"][:, None, :] + bend[:, :, None] * lay_vec[:, None, :]
     d_unit = dirs / np.maximum(1.0e-12, np.linalg.norm(dirs, axis=2, keepdims=True))
 
-    # Clamp minimum upward component so zero fibers penetrate y = 0.
-    min_y = 0.08
+    min_y = 0.05
     fix = d_unit[:, :, 1] < min_y
     if np.any(fix):
         horiz = np.stack([d_unit[:, :, 0], np.zeros_like(d_unit[:, :, 1]), d_unit[:, :, 2]], axis=2)
@@ -373,7 +416,7 @@ def export_velvet_preview_ply(out_path: str | Path, max_fibers: int = 8000, seed
     floor, walls = _build_gallery_floor_and_walls()
     parts_pos = [floor["positions_mm"], walls["positions_mm"]]
     parts_nrm = [floor["normals"], walls["normals"]]
-    parts_col = [np.full_like(floor["positions_mm"], [0.02, 0.025, 0.03]), np.full_like(walls["positions_mm"], [0.09, 0.10, 0.12])]
+    parts_col = [np.full_like(floor["positions_mm"], [0.02, 0.025, 0.03]), np.full_like(walls["positions_mm"], [0.28, 0.30, 0.33])]
     off = 0
     parts_idx = []
     for m in (floor, walls):
@@ -390,14 +433,13 @@ def export_velvet_preview_ply(out_path: str | Path, max_fibers: int = 8000, seed
         ids = np.arange(0, N_FIBERS, step, dtype=np.int32)[:n_sel]
         roots = fib["roots"][ids]
         tips = fib["rest_paths"][ids, 11, :]
-        # Simple narrow vertical triangle per sampled fiber for fast standalone inspection.
-        p0 = roots + np.array([-0.5, 0.0, 0.0])
-        p1 = roots + np.array([0.5, 0.0, 0.0])
-        p2 = tips + np.stack([np.zeros(n_sel), np.zeros(n_sel), -crush[ids] * 3.0], axis=1)
+        p0 = roots + np.array([-0.15, 0.0, 0.0])
+        p1 = roots + np.array([0.15, 0.0, 0.0])
+        p2 = tips + np.stack([np.zeros(n_sel), np.zeros(n_sel), -crush[ids] * 1.4], axis=1)
         f_pos = np.stack([p0, p1, p2], axis=1).reshape(-1, 3).astype(np.float32)
         f_nrm = np.broadcast_to(np.array([0.0, 1.0, 0.0], dtype=np.float32), f_pos.shape).copy()
         c_v = np.clip(crush[ids], 0.0, 1.0)[:, None]
-        fc = c_v * np.array([0.36, 0.44, 0.56], dtype=np.float32) + (1.0 - c_v) * np.array([0.02, 0.025, 0.035], dtype=np.float32)
+        fc = c_v * np.array([0.12, 0.15, 0.20], dtype=np.float32) + (1.0 - c_v) * np.array([0.015, 0.018, 0.025], dtype=np.float32)
         f_col = np.repeat(fc[:, None, :], 3, axis=1).reshape(-1, 3)
         f_idx = (np.array([0, 1, 2], dtype=np.uint32)[None, :] + np.arange(n_sel, dtype=np.uint32)[:, None] * 3 + np.uint32(off)).reshape(-1)
         parts_pos.append(f_pos); parts_nrm.append(f_nrm); parts_col.append(f_col); parts_idx.append(f_idx)
@@ -467,7 +509,6 @@ def bake_velvet_assets(
         for si in range(n_sub):
             ts = t_prev + (si + 1) * dt
             crush *= decay
-            # Active footsteps press velvet down cleanly and orient pile forward along stride.
             for (fx, fz, yaw, _is_r, t_land), fmask in zip(FOOTSTEPS, fp_masks):
                 if t_land - 0.12 <= ts <= t_land + 0.55:
                     w_press = smooth01((ts - (t_land - 0.12)) / 0.18)
@@ -476,11 +517,10 @@ def bake_velvet_assets(
                     if np.any(upd):
                         lay_x = np.where(upd, -math.sin(yaw), lay_x)
                         lay_z = np.where(upd, -math.cos(yaw), lay_z)
-            # Sweeping curved drag arc brushes pile flat along tangent vector (1.4..8.4s).
             if 1.4 <= ts <= 8.4:
                 u_d = (ts - 1.4) / 7.0
                 dx, dz, tx, tz = _drag_arc_pos(u_d)
-                d_mask = np.clip(np.exp(-(((xm - dx) / 0.052) ** 2 + ((zm - dz) / 0.072) ** 2) * 1.5), 0.0, 1.0)
+                d_mask = np.clip(np.exp(-(((xm - dx) / 0.068) ** 2 + ((zm - dz) / 0.088) ** 2) * 1.4), 0.0, 1.0)
                 strong = d_mask > 0.16
                 if np.any(strong):
                     lay_x = np.where(d_mask >= crush * 0.85, tx, lay_x)
@@ -488,13 +528,13 @@ def bake_velvet_assets(
                 crush = np.maximum(crush, d_mask * 1.0)
 
     if lookdev:
-        advance_to(0.0, 7.6, n_sub=228)
+        advance_to(0.0, 8.4, n_sub=252)
     worst_arc, worst_floor = 0.0, 0.0
     mean_crush = np.zeros(n_out, dtype=np.float64)
     prev_t = 0.0
     with nodes_path.open("wb") as nf:
         for fi in range(n_out):
-            ts = 7.6 if lookdev else (fi / float(FPS))
+            ts = 8.4 if lookdev else (fi / float(FPS))
             if not lookdev and fi > 0:
                 advance_to(prev_t, ts, n_sub=3)
             prev_t = ts
@@ -527,33 +567,33 @@ def bake_velvet_assets(
 
 def _camera_for_shot(shot: str, u: float, t_sec: float) -> tuple[tuple[float, float, float], tuple[float, float, float], float, float, float, float, float]:
     s = smooth01(u)
-    dx = 0.003 * math.sin(0.65 * t_sec)
+    dx = 0.002 * math.sin(0.65 * t_sec)
     if shot == "stillness_first_step":
-        pos = (ORIGIN_X - 0.16 + 0.08 * s + dx, 0.88 + 0.06 * s, 1.98 - 0.22 * s)
-        tgt = (ORIGIN_X + 0.02, 0.01, 0.72 - 0.14 * s)
-        return pos, tgt, 44.0, 2.4, math.dist(pos, tgt), 120.0, 0.26
+        pos = (ORIGIN_X - 0.12 + 0.05 * s + dx, 0.36 + 0.04 * s, 1.38 - 0.18 * s)
+        tgt = (ORIGIN_X + 0.02, 0.02, -0.15 - 0.12 * s)
+        return pos, tgt, 38.0, 2.4, 1.18, 2500.0, 2.98
     if shot == "drag_macro":
-        pos = (ORIGIN_X - 0.08 + 0.10 * s + dx, 0.78 + 0.05 * s, 1.32 - 0.45 * s)
-        tgt = (ORIGIN_X + 0.16, 0.01, 0.02 - 0.35 * s)
-        return pos, tgt, 48.0, 2.2, math.dist(pos, tgt) * 0.94, 120.0, 0.28
+        pos = (ORIGIN_X + 0.02 + 0.06 * s + dx, 0.28 + 0.04 * s, 0.78 - 0.36 * s)
+        tgt = (ORIGIN_X + 0.18, 0.02, -0.85 - 0.28 * s)
+        return pos, tgt, 42.0, 2.2, 0.98, 2500.0, 2.98
     if shot == "corridor_hero":
-        pos = (ORIGIN_X - 0.26 + 0.12 * s + dx, 1.02 + 0.06 * s, 2.25 - 0.24 * s)
-        tgt = (ORIGIN_X + 0.06, 0.01, -0.18)
-        return pos, tgt, 38.0, 2.6, math.dist(pos, tgt) * 0.78, 120.0, 0.28
+        pos = (ORIGIN_X - 0.06 + 0.04 * s + dx, 0.36 + 0.03 * s, 1.66 - 0.12 * s)
+        tgt = (ORIGIN_X - 0.04, -0.32, -2.10)
+        return pos, tgt, 35.0, 2.2, 1.36, 2500.0, 2.98
     # exhale_fade
-    pos = (ORIGIN_X - 0.22 - 0.10 * s + dx, 1.15 + 0.10 * s, 2.30 + 0.22 * s)
-    tgt = (ORIGIN_X + 0.04, 0.01, -0.05)
-    return pos, tgt, 40.0, 2.6, math.dist(pos, tgt) * 0.86, 120.0, 0.24
+    pos = (ORIGIN_X - 0.14 - 0.06 * s + dx, 0.44 + 0.08 * s, 1.69 + 0.12 * s)
+    tgt = (ORIGIN_X - 0.04, -0.22, -2.05)
+    return pos, tgt, 35.0, 2.6, 1.64, 2500.0, 2.92
 
 
 def _format_track_line(label: str, cam, frame_idx: int, sim_t: float) -> str:
     pos, tgt, focal, fstop, focus, env_int, ev = cam
-    # Crisp cold silver-blue moonlight slicing diagonally through y=2.65..3.60 onto floor x in [-0.52, +0.73].
+    mx, my, mz = MOON_DIR
     return (
         f"{label} {pos[0]:.5f} {pos[1]:.5f} {pos[2]:.5f} "
         f"{tgt[0]:.5f} {tgt[1]:.5f} {tgt[2]:.5f} "
         f"{focal:.2f} {fstop:.2f} {focus:.4f} {frame_idx} {sim_t:.5f} {ev:.3f} "
-        f"0.7600 0.5800 -0.2800 180000.0 0.660 0.820 1.000 {env_int:.1f} 0.00"
+        f"{mx:.4f} {my:.4f} {mz:.4f} 18000.0 0.720 0.855 1.000 {env_int:.1f} {sim_t:.4f}"
     )
 
 
@@ -566,17 +606,14 @@ def synthesize_velvet_audio(duration_s: float, out_wav: Path) -> dict:
     t = np.arange(n, dtype=np.float64) / float(AUDIO_RATE)
     rng = np.random.default_rng(7703)
 
-    # Eerie quiet room air resonance (clean low-mid, zero muddy sub-rumble).
     b_r, a_r = butter(2, [140.0 / (AUDIO_RATE * 0.5), 480.0 / (AUDIO_RATE * 0.5)], btype="band")
     air_l = filtfilt(b_r, a_r, rng.standard_normal(n))
     air_r = filtfilt(b_r, a_r, rng.standard_normal(n))
     room = np.stack([air_l, air_r], axis=1) * 0.08
-    # Faint tense cold glass harmonic drone (F#3 + C#4).
     drone = 0.032 * (np.sin(2.0 * math.pi * 185.0 * t) + 0.5 * np.sin(2.0 * math.pi * 277.18 * t))
     drone *= 0.55 + 0.45 * np.sin(2.0 * math.pi * t / duration_s - 0.5)
     room += np.stack([drone, drone * 0.94], axis=1)
 
-    # Soft muffled footsteps synced precisely to FOOTSTEPS landing times.
     steps = np.zeros((n, 2), dtype=np.float64)
     b_f, a_f = butter(2, [110.0 / (AUDIO_RATE * 0.5), 950.0 / (AUDIO_RATE * 0.5)], btype="band")
     for fx, _fz, _yaw, is_r, t_land in FOOTSTEPS:
@@ -593,7 +630,6 @@ def synthesize_velvet_audio(duration_s: float, out_wav: Path) -> dict:
         steps[i0 : i0 + ln, 0] += sig * math.cos(th)
         steps[i0 : i0 + ln, 1] += sig * math.sin(th)
 
-    # Whisper-soft silk/velvet drag sweep between 1.4..8.4s.
     drag = np.zeros((n, 2), dtype=np.float64)
     i_d0, i_d1 = int(round(1.4 * AUDIO_RATE)), int(round(8.4 * AUDIO_RATE))
     nd = i_d1 - i_d0
@@ -692,11 +728,11 @@ def main(argv: list[str] | None = None) -> int:
         rgba_p = cache_dir / "frames_lookdev.rgba"
         lines, keep, labels = [], [], []
         for s_name in LOOKDEV_SHOTS:
-            cam = _camera_for_shot(s_name, 0.5, 7.6)
+            cam = _camera_for_shot(s_name, 0.5, 8.4)
             for _ in range(PREROLL_FRAMES):
-                lines.append(_format_track_line(f"PREROLL_{s_name}", cam, 0, 7.6))
+                lines.append(_format_track_line(f"PREROLL_{s_name}", cam, 0, 8.4))
                 keep.append(False); labels.append(s_name)
-            lines.append(_format_track_line(s_name, cam, 0, 7.6))
+            lines.append(_format_track_line(s_name, cam, 0, 8.4))
             keep.append(True); labels.append(s_name)
         track_p.write_text("\n".join(lines) + "\n", encoding="utf-8")
         ms = _run_renderer(adapter_exe, track_p, rgba_p, bin_p, nodes_p, hdri_p, w, h, args.upscaler, args.scale, args.bounces)

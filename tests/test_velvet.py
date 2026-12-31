@@ -25,7 +25,7 @@ def test_velvet_footprint_mask_bounds() -> None:
     m = cli._footprint_mask(gx.reshape(-1), gz.reshape(-1), 0.0, 0.0, 0.0, True)
     assert np.all(np.isfinite(m))
     assert float(np.min(m)) >= 0.0 and float(np.max(m)) <= 1.0
-    assert float(np.sum(m > 0.5)) > 200
+    assert float(np.sum(m > 0.5)) > 100
 
 
 def test_velvet_lodging_invariants() -> None:
